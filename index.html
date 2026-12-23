@@ -147,7 +147,9 @@ th{text-align:left;font-size:13px;color:var(--mute);font-weight:500}th,td{paddin
 #gate form:not(.pane){width:min(380px,100%);background:var(--panel);border-radius:24px;padding:30px;box-shadow:var(--sh)}#gate form:not(.pane) .logo{width:170px;height:auto}#gate form:not(.pane) h1{font-size:22px}#gate #gSet{width:min(720px,100%)}#gate p:empty{display:none}
 #who{font-size:13px;font-weight:500;white-space:nowrap}#who:empty{display:none}#who button{padding:6px 8px;min-height:0;font-size:13px}
 .pass{font:500 16px/1.9 ui-monospace,Menlo,Consolas,monospace;background:var(--fill);border-radius:14px;padding:14px 18px;overflow:auto;user-select:all}
-.nolib :is([data-ei],[data-ec],[data-ed],[data-eg],[data-es],[data-mag],[data-imp]),.noproj :is(#cfgNew,#cfgOpen,#cfgDup,#cfgDel,#place,[data-add],[data-rm],[data-lock],[data-done],[data-mv],#itNote,[data-cs],[data-t=go],[data-t=undo],[data-t=clear]){display:none}.noproj [data-learn]{pointer-events:none;opacity:.5}
+.nolib :is([data-ei],[data-ec],[data-ed],[data-eg],[data-es],[data-mag],[data-imp]),.noev :is(#cfgNew,[data-ev]),.noproj :is(#cfgOpen,#cfgDup,#cfgDel,#place,[data-add],[data-rm],[data-lock],[data-done],[data-mv],#itNote,[data-cs],[data-t=go],[data-t=undo],[data-t=clear]){display:none}.noproj [data-learn]{pointer-events:none;opacity:.5}
+.ev{display:grid;gap:6px;justify-items:start;padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--line)}.pre{white-space:pre-wrap;overflow-wrap:anywhere}[hidden]{display:none!important}
+.noproj h2.mt+.hint{display:none}
 
 </style>
 </head>
@@ -812,12 +814,14 @@ return{db,downloads};
 const Cloud=(()=>{
 const REPO="FilipCepiga/gang-case-dane",API="https://api.github.com/repos/",FILE="dane.json",ITER=600000;
 const ALL=["devices","casetypes","inserts","groups","configs","settings"];
+/* "event" to nazwa i dane eventu w projekcie, "configs" to cały projekt razem z układem i nauką */
+const FULL=[...ALL,"event"];
 const ROLES=[
-  {id:"admin",name:"Admin",can:ALL,does:"wszystko i hasła"},
-  {id:"prezes",name:"Prezes",can:ALL,does:"wszystko oprócz haseł"},
-  {id:"magazynier",name:"Magazynier",can:ALL,does:"projekty, wkłady, case'y i sprzęt"},
-  {id:"event",name:"Event Manager",can:["configs"],does:"projekty, reszta do podglądu"},
-  {id:"pracownik",name:"Pracownik",can:[],does:"podgląd i PDF"}];
+  {id:"admin",name:"Admin",can:FULL,does:"wszystko i hasła"},
+  {id:"prezes",name:"Prezes",can:FULL,does:"wszystko oprócz haseł"},
+  {id:"magazynier",name:"Magazynier",can:FULL,does:"układy, nauka, wkłady, case'y i sprzęt"},
+  {id:"event",name:"Event Manager",can:["event"],does:"nowe eventy i ich dane, podgląd, pliki i PDF"},
+  {id:"pracownik",name:"Pracownik",can:[],does:"podgląd, pliki i PDF"}];
 const enc=new TextEncoder,dec=new TextDecoder;
 const b64=a=>{let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
 const un64=s=>Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0));
@@ -848,9 +852,15 @@ async function check(token){if(!/^github_pat_\w+$/.test(token))throw new Err(0,"
   if(r?.ok&&(await r.json()).some(x=>x.full_name.toLowerCase()!==REPO.toLowerCase()))throw new Err(0,"Ten klucz widzi też inne Twoje prywatne repozytoria. Utwórz nowy i wybierz tylko gang-case-dane.");
   await readFile(token,FILE)}
 
+/* które pola zmienił użytkownik; układ, stół i moduły zawsze idą razem */
+const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:1)):x);
+const SET=["cases","tray","blocks"];
+function changed(a,b){const c=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>canon(a[k])!==canon(b[k]));return c.some(k=>SET.includes(k))?[...new Set([...c,...SET])]:c}
+function merge(doc,o){if(!doc||!o.chg)return o.v;const r={...doc};for(const k of o.chg)if(k in o.v)r[k]=o.v[k];else delete r[k];return r}
+
 /* ---------- baza ---------- */
 async function db(token,who){
-  const J="gang.kolejka."+who.id,L=[],old=new Set(),pics=new Map(),paths=new Map();
+  const J="gang.kolejka."+who.id,L=[],old=new Set(),pics=new Map(),paths=new Map(),seen=new Map(),base=new Map(),raw=new Map();let hold=()=>false;
   let docs={},gone={},sha=null,etag=null,ops=new Map(),waiters=[],timer=null,busy=false,last=0,pause=0;
   try{for(const[k,v]of JSON.parse(localStorage.getItem(J))||[])ops.set(k,v)}catch(e){}
   const journal=()=>{try{ops.size?localStorage.setItem(J,JSON.stringify([...ops])):localStorage.removeItem(J)}catch(e){}};
@@ -859,7 +869,7 @@ async function db(token,who){
   const file=v=>{const m=/^(?:foto|img)\/([\w-]+\.jpg)$/.exec(v.photo||"");return m&&"foto/"+m[1]};
   /* najpierw dane, zdjęcia dochodzą chwilę później */
   async function show(){emit();const need=[...new Set(Object.values(docs).map(file).filter(p=>p&&!pics.has(p)))];if(need.length&&(await Promise.all(need.map(p=>photo(p).catch(()=>0)))).some(Boolean))emit()}
-  function emit(){const a=Object.entries(docs).map(([k,v])=>{const p=file(v);return[k,p&&pics.has(p)?{...v,photo:pics.get(p)}:v]});
+  function emit(){const a=Object.entries(docs).map(([k,v])=>{const p=file(v);const w=p&&pics.has(p)?{...v,photo:pics.get(p)}:v;if(!ops.has(k)&&!hold(k))seen.set(k,w);return[k,w]});
     for(const[n,f]of L)f({metadata:{fromCache:false},docs:a.filter(([k])=>k.startsWith(n+"/")).map(([k,v])=>({id:k.slice(n.length+1),data:()=>v}))})}
   async function pull(force){const f=await readFile(token,FILE,force?null:etag);if(!f)return false;etag=f.etag;
     /* tuż po zapisie GitHub potrafi jeszcze oddać poprzednią wersję */
@@ -871,12 +881,12 @@ async function db(token,who){
       let merged=false;
       for(let n=0;;n++){
         const d={...docs},g={...gone},t=[];
-        for(const[k,o]of mine){if(o.v){d[k]=o.v;delete g[k];t.push(o.v.name||"ustawienia")}else{t.push("usunięcie: "+(d[k]?.name||k));delete d[k];g[k]=o.t}}
+        for(const[k,o]of mine){if(o.v){d[k]=merge(d[k],o);delete g[k];t.push(o.v.name||"ustawienia")}else{t.push("usunięcie: "+(d[k]?.name||k));delete d[k];g[k]=o.t}}
         try{const s=await writeFile(token,FILE,enc.encode(JSON.stringify({app:"gang-case-baza",v:1,docs:d,gone:g},null,1)),who.name+": "+[...new Set(t)].join(", ").slice(0,150),sha);
           old.add(sha);sha=s;docs=d;gone=g;etag=null;break}
         /* ktoś zapisał w międzyczasie: bierzemy jego wersję i dokładamy swoje zmiany */
         catch(e){if(![409,422].includes(e.status)||n>5)throw e;await wait(300+Math.random()*900*n);merged=await pull(true)||merged}}
-      for(const[k,o]of mine)if(ops.get(k)===o)ops.delete(k);journal();last=Date.now();W.forEach(w=>w[0]());if(merged)await show();
+      for(const[k,o]of mine)if(ops.get(k)===o){ops.delete(k);base.delete(k);if(o.v)seen.set(k,raw.get(k)||o.v);else seen.delete(k);raw.delete(k)}journal();last=Date.now();W.forEach(w=>w[0]());if(merged){await wait(0);await show()}
     }catch(e){pause=Date.now()+([403,429].includes(e.status)?60000:6000);W.forEach(w=>w[1](e))}
     finally{busy=false;if(ops.size&&!timer)plan()}}
   /* zapis najwyżej co 8 sekund, żeby nie przekroczyć limitów GitHuba */
@@ -888,8 +898,9 @@ async function db(token,who){
   addEventListener("beforeunload",e=>{if(ops.size){push();e.preventDefault()}});
   /* zmiany niezapisane przed zamknięciem karty, o ile nikt nie zapisał nowszych */
   for(const[k,o]of ops)if((docs[k]?.mod||0)>(o.v?.mod||o.t||0))ops.delete(k);
-  journal();if(ops.size){for(const[k,o]of ops)if(o.v)docs[k]=o.v;else delete docs[k];plan()}
-  return{doc:k=>({set:v=>op(k,{v}),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
+  journal();if(ops.size){for(const[k,o]of ops)if(o.v)docs[k]=merge(docs[k],o);else delete docs[k];plan()}
+  const put=(k,v)=>{if(!base.has(k))base.set(k,seen.get(k));const b=base.get(k);raw.set(k,v);return op(k,b?{v,chg:changed(b,v)}:{v})};
+  return{hold:f=>{hold=f},doc:k=>({set:v=>put(k,v),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
 }
 
 /* ---------- sesja ---------- */
@@ -955,6 +966,14 @@ function stat(){const e=$("#status");e.classList.toggle("bad",failed);
   e.textContent=failed?"Nie udało się zapisać, próbuję ponownie…":mode==="wait"?"Wczytywanie…":mode==="db"?(pend.size?"Zapisuję…":net?"Zapisano we wspólnej bazie":LOC?"Zapisano na tym komputerze"+(stale()?". Zrób kopię danych":""):"Zapisano"):"Zapis tylko w tej przeglądarce"}
 
 const lastCopy=()=>{try{return+localStorage.getItem("gang.copy")||0}catch(e){return 0}},stale=()=>Date.now()-lastCopy()>7*864e5;
+
+/* ---------- dane eventu ---------- */
+const EV=["place","from","to","person","notes"];
+const dat=v=>/^\d{4}-\d\d-\d\d$/.test(v||"")?v.split("-").reverse().join("."):"";
+const evTxt=c=>{const e=c.event||{},a=dat(e.from),b=dat(e.to);return[e.place,a&&b&&a!==b?a+" do "+b:a||b].filter(Boolean).join(", ")};
+const evInp=()=>`<div class="g4"><label>Miejsce<input id="d-place" name="place" value="${esc(draft.place||"")}"></label><label>Osoba odpowiedzialna<input id="d-person" name="person" value="${esc(draft.person||"")}"></label></div><div class="g4"><label>Od<input type="date" id="d-from" name="from" value="${esc(draft.from||"")}"></label><label>Do<input type="date" id="d-to" name="to" value="${esc(draft.to||"")}"></label></div><label>Czego potrzeba i inne uwagi<textarea id="d-notes" name="notes" rows="4">${esc(draft.notes||"")}</textarea></label>`;
+const evOf=d=>Object.fromEntries(EV.map(k=>[k,String(d[k]||"").trim()]));
+const evBox=c=>{const e=c.event||{},t=evTxt(c),any=EV.some(k=>e[k]);return any||can("event")?`<div class="ev"><h3>Event</h3>${t?`<p>${esc(t)}</p>`:""}${e.person?`<p>Odpowiada: ${esc(e.person)}</p>`:""}${e.notes?`<p class="pre">${esc(e.notes)}</p>`:""}${any?"":'<p class="hint">Nie ma jeszcze danych eventu.</p>'}<button data-ev>${any?"Edytuj dane eventu":"Uzupełnij dane eventu"}</button></div>`:""};
 
 /* ---------- obliczenia ---------- */
 const dev=id=>id?by("devices",id):null;
@@ -1042,14 +1061,14 @@ function rCfg(){
   const c=cfg();rPick();
   if(!c){$("#steps").innerHTML="";$("#tray").innerHTML=mode==="wait"?"Wczytywanie…":`<div>Nie ma jeszcze konfiguracji. Kliknij „Nowa konfiguracja” i wybierz case'y.</div>`;$("#tools").innerHTML=$("#cases").innerHTML=$("#floor").innerHTML=$("#place").innerHTML=$("#info").innerHTML="";return}
   $("#steps").innerHTML=S.casetypes.map(t=>{const n=c.cases.filter(k=>k.type===t.id).length;return`<div class="step"><b>${esc(t.name)}</b><button class="i" data-cs="${esc(t.id)}:-1" aria-label="Mniej case'ów ${esc(t.name)}" ${n?"":"disabled"}>−</button><output class="${n>t.qty?"warn":""}">${n}</output><button class="i" data-cs="${esc(t.id)}:1" aria-label="Więcej case'ów ${esc(t.name)}">+</button><small>z ${t.qty}</small></div>`}).join("")||`<p class="hint">Najpierw dodaj typy case'ów w widoku Case'y.</p>`;
-  $("#tray").classList.toggle("none",!c.tray.length);$("#tray").innerHTML=c.tray.length?`<small>Do ułożenia:</small>`+c.tray.map(x=>{const i=by("inserts",x.ins);return i?`<div class="tk${sel===x.id?" on":""}" draggable="true" data-it="${x.id}"><span class="dot" ${gdot(i)}></span><b>${esc(i.name)}</b><small>${i.u}U</small><button class="i q" data-rm="${x.id}" aria-label="Usuń ${esc(i.name)}">✕</button></div>`:""}).join(""):`<small>Wszystkie wkłady są ułożone. Dodaj kolejne przyciskiem + albo przeciągnij je z listy.</small>`;
+  $("#tray").classList.toggle("none",!c.tray.length);$("#tray").innerHTML=c.tray.length?`<small>Do ułożenia:</small>`+c.tray.map(x=>{const i=by("inserts",x.ins);return i?`<div class="tk${sel===x.id?" on":""}" draggable="true" data-it="${x.id}"><span class="dot" ${gdot(i)}></span><b>${esc(i.name)}</b><small>${i.u}U</small><button class="i q" data-rm="${x.id}" aria-label="Usuń ${esc(i.name)}">✕</button></div>`:""}).join(""):`<small>${can("configs")?"Wszystkie wkłady są ułożone. Dodaj kolejne przyciskiem + albo przeciągnij je z listy.":"Nie ma wkładów czekających na ułożenie."}</small>`;
   $("#tools").innerHTML=`<button class="pri" data-t="go"><svg class="ic" aria-hidden="true"><use href="#i-go"/></svg>Konfiguruj</button><button data-t="undo" ${undo.length?"":"disabled"}><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>Cofnij</button><div class="seg"><button data-t="front" class="${side==="front"?"on":""}">Przód</button><button data-t="back" class="${side==="back"?"on":""}">Tył</button></div><button class="q" data-t="clear">Wyjmij wszystko</button>`;
   const X=ctx(),selIns=sel&&[...c.tray,...c.cases.flatMap(k=>k.items)].find(x=>x.id===sel),sk=sel&&where(c,sel);
   $("#cases").innerHTML=c.cases.map(k=>{const t=typ(k),z=cs(k),l=its(k),g=new Draw.G(),pos=Draw.box(g,Draw.SCREEN,t,l,X,0,0,side),v=k.items.filter(x=>by("inserts",x.ins));
     return`<div class="cb" data-case="${k.id}"><div class="hd"><h3>${esc(cname(k))}</h3><span class="pc ${z.over||z.heavy?"warn":""}">${z.pct}%</span><button class="q" data-lock="${k.id}" aria-pressed="${k.lock}" title="Zablokowany case nie zmienia się przy „Konfiguruj”">${k.lock?"Odblokuj":"Zablokuj"}</button></div>
     <div class="draw" data-drop="${k.id}"${v.length?"":" data-empty"}>${Draw.svg(g,Draw.CW,Draw.boxH(t),cname(k)+": "+(l.map(i=>i.name).join(", ")||"pusty"))}${v.map((x,n)=>{const i=l[n];return`<div class="hit${sel===x.id?" on":""}" draggable="${!k.lock}" data-it="${x.id}" tabindex="0" role="button" style="top:${pos[n].y/Draw.boxH(t)*100}%;height:${pos[n].h/Draw.boxH(t)*100}%"><div><b>${esc(i.name)}</b><small>${i.u}U${x.note?", "+esc(x.note):set().showKg?", "+kgs(insKg(i)):""}</small></div></div>`}).join("")}<div class="ins"></div></div>
     <small>${z.over?`<span class="warn">Za wysokie o ${Math.ceil(-z.free)} mm</span>`:z.u?`Zmieści się jeszcze wkład do ${z.u}U`:"Nie ma już miejsca na wkład"}${set().showKg?", razem "+kgs(z):""}</small>${why[k.id]?`<br><small>Dlaczego: ${esc(why[k.id])}</small>`:""}
-    ${selIns&&sk?.id===k.id&&!k.lock?`<div class="act"><button data-mv="-1">Wyżej</button><button data-mv="1">Niżej</button><button data-mv="tray">Wyjmij</button><button data-rm="${sel}">Usuń</button><input id="itNote" aria-label="Co jest w środku" placeholder="Co jest w środku, np. 8× ME-1" value="${esc(selIns.note||"")}"></div>`:""}</div>`}).join("")||`<div class="empty">Wybierz liczbę case'ów powyżej.</div>`;
+    ${selIns&&sk?.id===k.id&&!k.lock?`<div class="act"><button data-mv="-1">Wyżej</button><button data-mv="1">Niżej</button><button data-mv="tray">Wyjmij</button><button data-rm="${sel}">Usuń</button><input id="itNote" aria-label="Co jest w środku" placeholder="Co jest w środku, np. 8× ME-1" value="${esc(selIns.note||"")}"></div>`:""}</div>`}).join("")||`<div class="empty">${can("configs")?"Wybierz liczbę case'ów powyżej.":"Nikt jeszcze nie ułożył tu case'ów."}</div>`;
   rFloor(c,X);rInfo(c);
 }
 function rFloor(c,X){
@@ -1065,7 +1084,7 @@ function rInfo(c){
   for(const t of S.casetypes){const q=c.cases.filter(k=>k.type===t.id).length;if(q>t.qty)w.push(`Case'y ${t.name}: potrzeba ${q}, macie ${t.qty}`)}
   for(const id in n){const i=by("inserts",id);if(i&&n[id]>i.qty)w.push(`Wkład ${i.name}: potrzeba ${n[id]}, macie ${i.qty}`)}
   const kg=z.reduce((a,[,s])=>a+s.kg,0),miss=z.reduce((a,[,s])=>a+s.miss,0);
-  $("#info").innerHTML=`<h2>Info</h2><div class="nums"><div><span class="big">${c.cases.length}</span><small>case'ów</small></div><div><span class="big">${Object.values(n).reduce((a,b)=>a+b,0)}</span><small>wkładów</small></div></div>
+  $("#info").innerHTML=evBox(c)+`<h2>Info</h2><div class="nums"><div><span class="big">${c.cases.length}</span><small>case'ów</small></div><div><span class="big">${Object.values(n).reduce((a,b)=>a+b,0)}</span><small>wkładów</small></div></div>
   ${z.map(([k,s])=>`<div class="row"><b>${esc(cname(k))}</b><span class="pc ${s.over?"warn":""}">${s.pct}%</span><div class="meter ${s.over||s.heavy?"bad":""}"><i style="width:${Math.min(100,s.pct)}%"></i></div></div>`).join("")}
   ${set().showKg?`<p style="margin-top:12px"><span class="big">${miss?"min. ":""}${f1(kg)} kg</span><small>waga całości${miss?`, bez ${pl(miss,"pozycji","pozycji","pozycji")} o nieznanej wadze`:""}</small></p>`:""}
   ${set().showKg&&(S.casetypes.some(t=>t.est)||set().est)?`<p style="margin-top:10px"><span class="est">waga orientacyjna</span> <small>Wagi pustych case'ów i obudów wkładów są przyjęte. <a href="#casey" style="color:inherit">Popraw je</a>.</small></p>`:""}
@@ -1104,9 +1123,12 @@ function rLearn(){const M=model(),ps=Object.entries(M.both).map(([k,n])=>{const[
 function pages(parts){
   const c=cfg(),out=[],P=Draw.PRINT,X=ctx(),K=set().showKg,d=new Date().toLocaleDateString("pl-PL");let g,y;
   const all=c.cases.map(k=>({k,s:cs(k)})),kg=all.reduce((a,x)=>a+x.s.kg,0),miss=all.some(x=>x.s.miss);
-  const page=t=>{g=new Draw.G();out.push(g);g.r(0,0,210,297,"#ffffff");g.t(c.name,14,20,8.5,"#111111",{b:"C",max:140});g.t(t,14,27,4.2,"#444444");g.i("img/logo.png",196-31.2,10,31.2,12);g.t(d,196,27,4,"#444444",{a:"end"});g.l(14,31,196,31,"#e30613",.8);y=40};
+  const page=t=>{g=new Draw.G();out.push(g);g.r(0,0,210,297,"#ffffff");g.t(c.name,14,20,8.5,"#111111",{b:"C",max:140});g.t(t+(evTxt(c)?", "+evTxt(c):""),14,27,4.2,"#444444",{max:135});g.i("img/logo.png",196-31.2,10,31.2,12);g.t(d,196,27,4,"#444444",{a:"end"});g.l(14,31,196,31,"#e30613",.8);y=40};
   if(parts!=="draw"){
     page("Lista wkładów");
+    const e=c.event||{},wrap=t=>{const o=[];for(const p of t.split("\n")){let l="";for(const w of p.split(/\s+/)){if(l&&Draw.width(l+" "+w,4,"R")>180){o.push(l);l=w}else l=l?l+" "+w:w}if(l)o.push(l)}return o};
+    const el=[...(e.person?["Odpowiada: "+e.person]:[]),...wrap(e.notes||"")];
+    for(const l of el){if(y>280)page("Lista wkładów, ciąg dalszy");g.t(l,14,y,4,"#111111",{max:182});y+=5.6}if(el.length)y+=4;
     g.t(`${pl(c.cases.length,"case","case'y","case'ów")}, ${pl(all.reduce((a,x)=>a+x.k.items.length,0),"wkład","wkłady","wkładów")}${K?`, razem ${miss?"min. ":""}${f1(kg)} kg`:""}`,14,y,4.6,"#111111",{b:"B"});y+=9;
     for(const{k,s}of all){const l=its(k),need=12+Math.max(1,l.length)*10;if(y+need>284)page("Lista wkładów, ciąg dalszy");
       g.r(14,y-5.5,182,8,"#e6e6e6");g.t(cname(k),17,y,5.6,"#111111",{b:"C"});g.t(s.pct+"%",72,y,5,"#111111",{b:"B",a:"end"});if(K)g.t(kgs(s),193,y,4.2,"#111111",{b:"B",a:"end"});y+=8;
@@ -1162,7 +1184,7 @@ const NAMES={devices:"Sprzęt",casetypes:"Case'y",inserts:"Wkłady",groups:"Podg
 const day=t=>new Date(t).toLocaleString("pl-PL",{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});
 function rData(){const c=lastCopy();
   $("#v-dane").innerHTML=`<div class="top"><h2>Dane</h2></div><div class="g2"><div class="pane"><h3>Kopia i przenoszenie</h3><p style="margin:8px 0">Jeden plik zawiera wszystko: projekty, wkłady, case'y, sprzęt i podgrupy. Służy jako kopia zapasowa i do przeniesienia danych na drugi komputer.</p><div class="act"><button class="pri" data-exp>Zapisz dane do pliku</button><button data-imp>Wczytaj dane z pliku</button><input type="file" id="datF" accept=".json,application/json" hidden></div>${LOC&&!net?`<p class="hint" style="margin-top:10px">${c?"Ostatnia kopia: "+day(c)+".":"Nie ma jeszcze żadnej kopii z tego komputera."}</p>`:""}</div>
-  <div class="pane"><h3>Jak działa wczytywanie</h3><p style="margin:8px 0">Dane z pliku łączą się z tymi, które już tu są. Jeśli coś zmieniono w obu miejscach, zostaje nowsza wersja. Przed zapisem zobaczysz listę zmian.</p>${net?`<p>Dane są we wspólnej bazie i widzą je wszyscy zalogowani. Zmiany innych osób pojawiają się same, zwykle w ciągu pół minuty. Jeśli dwie osoby zmienią naraz ten sam projekt, zostaje wersja zapisana później.</p>`:LOC?`<p>Dane są zapisane na tym komputerze, w przeglądarce, w której otwierasz aplikację. Otwieraj ją zawsze w tej samej. Wyczyszczenie danych przeglądarki usunie też projekty, dlatego rób kopię.</p>`:""}</div></div>`}
+  <div class="pane"><h3>Jak działa wczytywanie</h3><p style="margin:8px 0">Dane z pliku łączą się z tymi, które już tu są. Jeśli coś zmieniono w obu miejscach, zostaje nowsza wersja. Przed zapisem zobaczysz listę zmian.</p>${net?`<p>Dane są we wspólnej bazie i widzą je wszyscy zalogowani. Zmiany innych osób pojawiają się same, zwykle w ciągu pół minuty. Jeśli dwie osoby zmienią naraz układ tego samego projektu, zostaje wersja zapisana później.</p>`:LOC?`<p>Dane są zapisane na tym komputerze, w przeglądarce, w której otwierasz aplikację. Otwieraj ją zawsze w tej samej. Wyczyszczenie danych przeglądarki usunie też projekty, dlatego rób kopię.</p>`:""}</div></div>`}
 async function inline(l){let bad=0;for(const i of l)if(/^\/_blob\//.test(i.photo||""))try{const m=await createImageBitmap(await(await fetch(i.photo)).blob()),s=Math.min(1,800/Math.max(m.width,m.height)),c=document.createElement("canvas");c.width=m.width*s;c.height=m.height*s;c.getContext("2d").drawImage(m,0,0,c.width,c.height);i.photo=c.toDataURL("image/jpeg",.72)}catch(e){bad++;i.photo=""}return bad}
 async function exportAll(){const data={};for(const c of COLS)data[c]=copy(S[c]);
   /* zdjęcia dodane w wersji internetowej wkładamy do pliku, żeby działały na innym komputerze */
@@ -1181,7 +1203,7 @@ function clean(c,o){if(!o||!okId(o.id))return null;const T=(...k)=>Object.fromEn
   if(c==="settings")return{...b,uMm:nn(o.uMm)||45,foot:nn(o.foot)??32,grid:nn(o.grid)||42.4,shellKg:nn(o.shellKg)??4,shellKgU:nn(o.shellKgU)??.6,showKg:!!o.showKg,est:!!o.est};
   if(!Array.isArray(o.cases)||!Array.isArray(o.tray))return null;
   const it=a=>(Array.isArray(a)?a:[]).filter(x=>okId(x?.id)&&okId(x.ins)).map(x=>({id:x.id,ins:x.ins,...(x.note?{note:str(x.note)}:{})}));
-  return{...b,...T("name"),done:!!o.done,updated:nn(o.updated)||0,tray:it(o.tray),cases:o.cases.filter(k=>okId(k?.id)&&okId(k.type)).map(k=>({id:k.id,type:k.type,num:Math.round(+k.num||1),lock:!!k.lock,items:it(k.items)})),blocks:(Array.isArray(o.blocks)?o.blocks:[]).map(q=>({cols:(Array.isArray(q?.cols)?q.cols:[]).map(x=>({c:(Array.isArray(x?.c)?x.c:[]).filter(okId)}))}))}}
+  return{...b,...T("name"),done:!!o.done,...(o.event&&typeof o.event==="object"?{event:Object.fromEntries(EV.map(k=>[k,str(o.event[k])]))}:{}),updated:nn(o.updated)||0,tray:it(o.tray),cases:o.cases.filter(k=>okId(k?.id)&&okId(k.type)).map(k=>({id:k.id,type:k.type,num:Math.round(+k.num||1),lock:!!k.lock,items:it(k.items)})),blocks:(Array.isArray(o.blocks)?o.blocks:[]).map(q=>({cols:(Array.isArray(q?.cols)?q.cols:[]).map(x=>({c:(Array.isArray(x?.c)?x.c:[]).filter(okId)}))}))}}
 const same=(c,a,b)=>{const f=o=>{const x=clean(c,o);delete x.mod;delete x.updated;return JSON.stringify(x)};return f(a)===f(b)};
 /* Plik projektu .gangcase: projekt i opisy wszystkiego, co w nim użyte, żeby otworzył się na komputerze z inną biblioteką. */
 const PART=["devices","groups","casetypes","inserts"];
@@ -1209,7 +1231,7 @@ async function readData(f){if(!can("devices"))return deny();try{const j=JSON.par
     draft=d;dlgKind="dat";back=$("[data-imp]");rDlg()}catch(e){toast("To nie jest plik z danymi tej aplikacji.")}}
 
 /* ---------- okna edycji ---------- */
-const DEF={ins:()=>({id:uid(),name:"",full:"",u:3,qty:1,group:S.groups[0]?.id||"",front:[{dev:"",n:1,text:""}],back:[],photo:"",note:"",kg:null,rental:false,rentNote:""}),ct:()=>({id:uid(),name:"",outH:900,inH:722,qty:1,emptyKg:null,maxKg:null,est:false}),dev:()=>({id:uid(),name:"",cat:"other",u:1,kg:null,w:1,stock:1,face:"",src:"",desc:"",est:false,mag:"",per:1}),grp:()=>({id:uid(),name:"",color:"#7a6bd1"}),set,cfg:()=>({name:"",n:Object.fromEntries(S.casetypes.map(t=>[t.id,0]))})};
+const DEF={ins:()=>({id:uid(),name:"",full:"",u:3,qty:1,group:S.groups[0]?.id||"",front:[{dev:"",n:1,text:""}],back:[],photo:"",note:"",kg:null,rental:false,rentNote:""}),ct:()=>({id:uid(),name:"",outH:900,inH:722,qty:1,emptyKg:null,maxKg:null,est:false}),dev:()=>({id:uid(),name:"",cat:"other",u:1,kg:null,w:1,stock:1,face:"",src:"",desc:"",est:false,mag:"",per:1}),grp:()=>({id:uid(),name:"",color:"#7a6bd1"}),set,cfg:()=>({name:"",place:"",from:"",to:"",person:"",notes:"",n:Object.fromEntries(S.casetypes.map(t=>[t.id,0]))})};
 const COL={ins:"inserts",ct:"casetypes",dev:"devices",grp:"groups"};
 let back=null;
 function open(kind,id){back=document.activeElement;dlgKind=kind;draft=id?copy(by(COL[kind],id)):DEF[kind]();draft._new=!id;rDlg();$("#dlg [name]")?.focus()}
@@ -1223,7 +1245,8 @@ function rDlg(){const d=draft,opt=(v,t,s)=>`<option value="${esc(v)}" ${v===s?"s
   if(dlgKind==="set"){t="Wysokość i waga wkładu";h=`<div class="g4">${inp("uMm","Wysokość jednego U (mm)","num")}${inp("foot","Obudowa i nóżki (mm)","num")}${inp("grid","Szyny co (mm)","num")}${inp("shellKg","Waga obudowy (kg)","num")}${inp("shellKgU","Dodatkowo na każde U (kg)","num")}</div><label class="ck"><input type="checkbox" id="d-showKg" name="showKg" ${d.showKg?"checked":""}> Pokazuj wagę w konfiguratorze i raporcie</label><label class="ck"><input type="checkbox" id="d-est" name="est" ${d.est?"checked":""}> Waga do sprawdzenia</label>`}
   if(dlgKind==="dev"){t=d._new?"Nowe urządzenie":d.name;h=`${inp("name","Nazwa","","required")}<div class="g4"><label>Kategoria<select id="d-cat" name="cat">${Object.entries(CATS).map(([k,v])=>opt(k,v,d.cat)).join("")}</select></label>${inp("u","Wysokość (U)","num")}${inp("kg","Waga (kg)","num")}${inp("stock","Sztuk w magazynie","num")}<label>Szerokość<select id="d-w" name="w">${opt("1","pełna 19\"",String(d.w))}${opt("0.5","pół racka",String(d.w))}</select></label></div>${inp("desc","Opis")}${inp("src","Skąd dane")}<div class="g4">${inp("mag","Nazwa w pliku magazynu")}${inp("per","Ile sztuk z pliku to jedno urządzenie","num")}</div><label class="ck"><input type="checkbox" id="d-est" name="est" ${d.est?"checked":""}> Do sprawdzenia</label>`}
   if(dlgKind==="grp"){t=d._new?"Nowa podgrupa":"Podgrupa "+d.name;h=`<div class="g4">${inp("name","Nazwa","","required")}<label>Kolor<input type="color" id="d-color" name="color" value="${col(d.color)}"></label></div>${S.inserts.map(i=>`<label class="ck"><input type="checkbox" data-m="${esc(i.id)}" ${(d.m?d.m.includes(i.id):i.group===d.id)?"checked":""}> ${esc(i.name)}</label>`).join("")}`}
-  if(dlgKind==="cfg"){t="Nowa konfiguracja";h=`${inp("name","Nazwa, na przykład miejsce i artysta","","required")}<div class="g4">${S.casetypes.map(c=>`<label>Case'y ${esc(c.name)} (macie ${c.qty})<input data-n="${esc(c.id)}" id="n-${esc(c.id)}" inputmode="numeric" value="${d.n[c.id]||0}"></label>`).join("")}</div>`}
+  if(dlgKind==="cfg"){t=can("configs")?"Nowa konfiguracja":"Nowy event";h=`${inp("name","Nazwa, na przykład miejsce i artysta","","required")}${evInp()}<div class="g4"${can("configs")?"":" hidden"}>${S.casetypes.map(c=>`<label>Case'y ${esc(c.name)} (macie ${c.qty})<input data-n="${esc(c.id)}" id="n-${esc(c.id)}" inputmode="numeric" value="${d.n[c.id]||0}"></label>`).join("")}</div>`}
+  if(dlgKind==="ev"){t="Dane eventu";h=`${inp("name","Nazwa, na przykład miejsce i artysta","","required")}${evInp()}`}
   if(dlgKind==="mag"){t="Import magazynu";h=`<p>W pliku jest ${pl(d.total,"pozycja","pozycje","pozycji")}. Bez zmian zostaje ${pl(d.same,"urządzenie","urządzenia","urządzeń")} rackowych.</p>
     <h3>Zmiany ilości</h3>${d.upd.length?`<table><thead><tr><th>Urządzenie</th><th class="n">Było</th><th class="n">Będzie</th></tr></thead><tbody>${d.upd.map(x=>`<tr><td>${esc(x.name)}${x.per>1?`<br><small>${x.q} w pliku, ${x.per} to jedno urządzenie</small>`:""}</td><td class="n">${x.old??"brak"}</td><td class="n"><b>${x.v}</b></td></tr>`).join("")}</tbody></table>`:'<p class="hint">Ilości w aplikacji zgadzają się z plikiem.</p>'}
     ${d.gone.length?`<h3>Nie ma ich w pliku</h3><p class="hint">Ich ilości zostają bez zmian: ${d.gone.map(esc).join(", ")}.</p>`:""}
@@ -1252,7 +1275,9 @@ $("#dlg").addEventListener("click",e=>{const b=e.target.closest("button"),d=draf
     if(u.length)return toast("Nie można usunąć, używają tego: "+u.join(", "));if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Na pewno usunąć?";return}
     if(dlgKind==="grp")for(const i of S.inserts.filter(i=>i.group===d.id))put("inserts",{...i,group:""});drop(COL[dlgKind],d.id);close();render()}});
 $("#dlg").addEventListener("submit",e=>{e.preventDefault();const d=draft,k=dlgKind;delete d._new;if("name"in d&&k!=="set"){d.name=d.name.trim();if(!d.name)return toast("Podaj nazwę.")}
-  if(k==="cfg"){const c={id:uid(),name:d.name,done:false,updated:Date.now(),tray:[],cases:[],blocks:[]};for(const t of S.casetypes)for(let n=1;n<=(d.n[t.id]||0);n++)c.cases.push({id:uid(),type:t.id,num:n,lock:false,items:[]});tidy(c);cur=c.id;undo.length=0;why={};put("configs",c);location.hash="konfiguracja"}
+  if((k==="cfg"||k==="ev")&&d.from&&d.to&&d.to<d.from)return toast("Data „Do” jest wcześniejsza niż „Od”.");
+  if(k==="ev"){const o=cfg();if(o)put("configs",{...copy(o),name:d.name,event:evOf(d),updated:Date.now()},false,can("event"))}
+  if(k==="cfg"){const c={id:uid(),name:d.name,event:evOf(d),done:false,updated:Date.now(),tray:[],cases:[],blocks:[]};for(const t of S.casetypes)for(let n=1;n<=(d.n[t.id]||0);n++)c.cases.push({id:uid(),type:t.id,num:n,lock:false,items:[]});tidy(c);cur=c.id;undo.length=0;why={};put("configs",c,false,can("event"));location.hash="konfiguracja"}
   if(k==="ins"){d.u=Math.max(1,Math.min(20,Math.round(num(d.u,1))));d.qty=Math.max(0,Math.round(num(d.qty)));d.kg=nul(d.kg??"");for(const s of["front","back"]){d[s]=d[s].filter(r=>r.dev||r.text);if(usedU(d[s])>d.u)return toast(`${s==="front"?"Przód":"Tył"} ma więcej niż ${d.u}U.`)}put("inserts",d)}
   if(k==="ct"){d.outH=Math.max(100,num(d.outH,900));d.inH=num(d.inH);if(d.inH<=0||d.inH>d.outH)return toast("Podaj wnętrze mniejsze niż wysokość z nazwy.");d.qty=Math.round(num(d.qty));for(const x of["emptyKg","maxKg"])d[x]=nul(d[x]??"");put("casetypes",d)}
   if(k==="set"){for(const x of["uMm","foot","grid","shellKg","shellKgU"])d[x]=Math.max(0,num(d[x]));if(d.uMm<10||d.grid<1)return toast("Wysokość U i odstęp szyn muszą być większe od zera.");delete d.shell;put("settings",d)}
@@ -1266,13 +1291,14 @@ $("#dlg").addEventListener("submit",e=>{e.preventDefault();const d=draft,k=dlgKi
 /* ---------- zdarzenia ---------- */
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&draft)close();if((e.key==="Enter"||e.key===" ")&&e.target.classList?.contains("hit")){e.preventDefault();e.target.click()}
   if(e.key==="z"&&(e.ctrlKey||e.metaKey)&&!e.target.closest("input,textarea,select")&&!draft){e.preventDefault();doUndo()}});
-function doUndo(){if(!can("configs"))return deny();const p=undo.pop();if(!p)return;cur=p.id;why={};p.updated=Date.now();put("configs",p);render()}
+function doUndo(){if(!can("configs"))return deny();const p=undo.pop();if(!p)return;const now=by("configs",p.id);if(now?.event)p.event=now.event;cur=p.id;why={};p.updated=Date.now();put("configs",p);render()}
 $("#q").addEventListener("input",rPick);
 $("#chips").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(b){filt=filt===b.dataset.f?"":b.dataset.f;rPick()}});
 $("#pick").addEventListener("click",e=>{const b=e.target.closest("[data-add]");if(b){const y=$("#pick").scrollTop;move({ins:b.dataset.add},"tray");$("#pick").scrollTop=y}});
 $("#cfgSel").addEventListener("change",e=>{cur=e.target.value;undo.length=0;why={};sel=null;try{localStorage.setItem("gang.cur",cur)}catch(x){}render()});
 $("#cfgName").addEventListener("change",e=>{const v=e.target.value.trim();if(v)edit(c=>{c.name=v});else render()});
 $("#cfgNew").addEventListener("click",()=>open("cfg"));
+$("#info").addEventListener("click",e=>{if(e.target.closest("[data-ev]")&&cfg()){back=null;draft={name:cfg().name,...evOf(cfg().event||{})};dlgKind="ev";rDlg();$("#d-place").focus()}});
 $("#cfgDup").addEventListener("click",()=>{const c=copy(cfg());c.id=uid();c.name+=" (kopia)";c.done=false;c.updated=Date.now();cur=c.id;undo.length=0;put("configs",c);render()});
 $("#cfgSave").addEventListener("click",saveProj);
 $("#cfgOpen").addEventListener("click",()=>$("#projF").click());
@@ -1383,7 +1409,7 @@ function render(){if(!cfg())cur=S.configs.slice().sort((a,b)=>(b.updated||0)-(a.
 addEventListener("hashchange",()=>{render();scrollTo(0,0)});
 function useLocal(){if(mode==="db")return;mode="local";try{const j=JSON.parse(localStorage.getItem("gang.v2"));if(j?.configs)S={...S,...j}}catch(e){}render()}
 function start(d){
-  document.documentElement.classList.toggle("nolib",!can("devices"));document.documentElement.classList.toggle("noproj",!can("configs"));
+  document.documentElement.classList.toggle("nolib",!can("devices"));document.documentElement.classList.toggle("noproj",!can("configs"));document.documentElement.classList.toggle("noev",!can("event"));if(!can("configs")){$("#cfgNew span").textContent="Nowy event";$("#picker h2").textContent="Wkłady"}net?.db.hold(k=>pend.has(k));
   if(net){$("#who").innerHTML=`${esc(net.role.name)} <button class="q" id="out">Wyloguj</button>`;$("#navK").hidden=net.role.id!=="admin"}
   if(d?.cur)cur=d.cur;else try{cur=localStorage.getItem("gang.cur")}catch(e){}
   if(d?.draft){draft=d.draft;dlgKind=d.kind}

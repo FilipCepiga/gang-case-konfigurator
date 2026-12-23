@@ -3,12 +3,14 @@
 const Cloud=(()=>{
 const REPO="FilipCepiga/gang-case-dane",API="https://api.github.com/repos/",FILE="dane.json",ITER=600000;
 const ALL=["devices","casetypes","inserts","groups","configs","settings"];
+/* "event" to nazwa i dane eventu w projekcie, "configs" to cały projekt razem z układem i nauką */
+const FULL=[...ALL,"event"];
 const ROLES=[
-  {id:"admin",name:"Admin",can:ALL,does:"wszystko i hasła"},
-  {id:"prezes",name:"Prezes",can:ALL,does:"wszystko oprócz haseł"},
-  {id:"magazynier",name:"Magazynier",can:ALL,does:"projekty, wkłady, case'y i sprzęt"},
-  {id:"event",name:"Event Manager",can:["configs"],does:"projekty, reszta do podglądu"},
-  {id:"pracownik",name:"Pracownik",can:[],does:"podgląd i PDF"}];
+  {id:"admin",name:"Admin",can:FULL,does:"wszystko i hasła"},
+  {id:"prezes",name:"Prezes",can:FULL,does:"wszystko oprócz haseł"},
+  {id:"magazynier",name:"Magazynier",can:FULL,does:"układy, nauka, wkłady, case'y i sprzęt"},
+  {id:"event",name:"Event Manager",can:["event"],does:"nowe eventy i ich dane, podgląd, pliki i PDF"},
+  {id:"pracownik",name:"Pracownik",can:[],does:"podgląd, pliki i PDF"}];
 const enc=new TextEncoder,dec=new TextDecoder;
 const b64=a=>{let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
 const un64=s=>Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0));
@@ -39,9 +41,15 @@ async function check(token){if(!/^github_pat_\w+$/.test(token))throw new Err(0,"
   if(r?.ok&&(await r.json()).some(x=>x.full_name.toLowerCase()!==REPO.toLowerCase()))throw new Err(0,"Ten klucz widzi też inne Twoje prywatne repozytoria. Utwórz nowy i wybierz tylko gang-case-dane.");
   await readFile(token,FILE)}
 
+/* które pola zmienił użytkownik; układ, stół i moduły zawsze idą razem */
+const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:1)):x);
+const SET=["cases","tray","blocks"];
+function changed(a,b){const c=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>canon(a[k])!==canon(b[k]));return c.some(k=>SET.includes(k))?[...new Set([...c,...SET])]:c}
+function merge(doc,o){if(!doc||!o.chg)return o.v;const r={...doc};for(const k of o.chg)if(k in o.v)r[k]=o.v[k];else delete r[k];return r}
+
 /* ---------- baza ---------- */
 async function db(token,who){
-  const J="gang.kolejka."+who.id,L=[],old=new Set(),pics=new Map(),paths=new Map();
+  const J="gang.kolejka."+who.id,L=[],old=new Set(),pics=new Map(),paths=new Map(),seen=new Map(),base=new Map(),raw=new Map();let hold=()=>false;
   let docs={},gone={},sha=null,etag=null,ops=new Map(),waiters=[],timer=null,busy=false,last=0,pause=0;
   try{for(const[k,v]of JSON.parse(localStorage.getItem(J))||[])ops.set(k,v)}catch(e){}
   const journal=()=>{try{ops.size?localStorage.setItem(J,JSON.stringify([...ops])):localStorage.removeItem(J)}catch(e){}};
@@ -50,7 +58,7 @@ async function db(token,who){
   const file=v=>{const m=/^(?:foto|img)\/([\w-]+\.jpg)$/.exec(v.photo||"");return m&&"foto/"+m[1]};
   /* najpierw dane, zdjęcia dochodzą chwilę później */
   async function show(){emit();const need=[...new Set(Object.values(docs).map(file).filter(p=>p&&!pics.has(p)))];if(need.length&&(await Promise.all(need.map(p=>photo(p).catch(()=>0)))).some(Boolean))emit()}
-  function emit(){const a=Object.entries(docs).map(([k,v])=>{const p=file(v);return[k,p&&pics.has(p)?{...v,photo:pics.get(p)}:v]});
+  function emit(){const a=Object.entries(docs).map(([k,v])=>{const p=file(v);const w=p&&pics.has(p)?{...v,photo:pics.get(p)}:v;if(!ops.has(k)&&!hold(k))seen.set(k,w);return[k,w]});
     for(const[n,f]of L)f({metadata:{fromCache:false},docs:a.filter(([k])=>k.startsWith(n+"/")).map(([k,v])=>({id:k.slice(n.length+1),data:()=>v}))})}
   async function pull(force){const f=await readFile(token,FILE,force?null:etag);if(!f)return false;etag=f.etag;
     /* tuż po zapisie GitHub potrafi jeszcze oddać poprzednią wersję */
@@ -62,12 +70,12 @@ async function db(token,who){
       let merged=false;
       for(let n=0;;n++){
         const d={...docs},g={...gone},t=[];
-        for(const[k,o]of mine){if(o.v){d[k]=o.v;delete g[k];t.push(o.v.name||"ustawienia")}else{t.push("usunięcie: "+(d[k]?.name||k));delete d[k];g[k]=o.t}}
+        for(const[k,o]of mine){if(o.v){d[k]=merge(d[k],o);delete g[k];t.push(o.v.name||"ustawienia")}else{t.push("usunięcie: "+(d[k]?.name||k));delete d[k];g[k]=o.t}}
         try{const s=await writeFile(token,FILE,enc.encode(JSON.stringify({app:"gang-case-baza",v:1,docs:d,gone:g},null,1)),who.name+": "+[...new Set(t)].join(", ").slice(0,150),sha);
           old.add(sha);sha=s;docs=d;gone=g;etag=null;break}
         /* ktoś zapisał w międzyczasie: bierzemy jego wersję i dokładamy swoje zmiany */
         catch(e){if(![409,422].includes(e.status)||n>5)throw e;await wait(300+Math.random()*900*n);merged=await pull(true)||merged}}
-      for(const[k,o]of mine)if(ops.get(k)===o)ops.delete(k);journal();last=Date.now();W.forEach(w=>w[0]());if(merged)await show();
+      for(const[k,o]of mine)if(ops.get(k)===o){ops.delete(k);base.delete(k);if(o.v)seen.set(k,raw.get(k)||o.v);else seen.delete(k);raw.delete(k)}journal();last=Date.now();W.forEach(w=>w[0]());if(merged){await wait(0);await show()}
     }catch(e){pause=Date.now()+([403,429].includes(e.status)?60000:6000);W.forEach(w=>w[1](e))}
     finally{busy=false;if(ops.size&&!timer)plan()}}
   /* zapis najwyżej co 8 sekund, żeby nie przekroczyć limitów GitHuba */
@@ -79,8 +87,9 @@ async function db(token,who){
   addEventListener("beforeunload",e=>{if(ops.size){push();e.preventDefault()}});
   /* zmiany niezapisane przed zamknięciem karty, o ile nikt nie zapisał nowszych */
   for(const[k,o]of ops)if((docs[k]?.mod||0)>(o.v?.mod||o.t||0))ops.delete(k);
-  journal();if(ops.size){for(const[k,o]of ops)if(o.v)docs[k]=o.v;else delete docs[k];plan()}
-  return{doc:k=>({set:v=>op(k,{v}),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
+  journal();if(ops.size){for(const[k,o]of ops)if(o.v)docs[k]=merge(docs[k],o);else delete docs[k];plan()}
+  const put=(k,v)=>{if(!base.has(k))base.set(k,seen.get(k));const b=base.get(k);raw.set(k,v);return op(k,b?{v,chg:changed(b,v)}:{v})};
+  return{hold:f=>{hold=f},doc:k=>({set:v=>put(k,v),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
 }
 
 /* ---------- sesja ---------- */

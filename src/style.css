@@ -132,4 +132,6 @@ th{text-align:left;font-size:13px;color:var(--mute);font-weight:500}th,td{paddin
 #gate form:not(.pane){width:min(380px,100%);background:var(--panel);border-radius:24px;padding:30px;box-shadow:var(--sh)}#gate form:not(.pane) .logo{width:170px;height:auto}#gate form:not(.pane) h1{font-size:22px}#gate #gSet{width:min(720px,100%)}#gate p:empty{display:none}
 #who{font-size:13px;font-weight:500;white-space:nowrap}#who:empty{display:none}#who button{padding:6px 8px;min-height:0;font-size:13px}
 .pass{font:500 16px/1.9 ui-monospace,Menlo,Consolas,monospace;background:var(--fill);border-radius:14px;padding:14px 18px;overflow:auto;user-select:all}
-.nolib :is([data-ei],[data-ec],[data-ed],[data-eg],[data-es],[data-mag],[data-imp]),.noproj :is(#cfgNew,#cfgOpen,#cfgDup,#cfgDel,#place,[data-add],[data-rm],[data-lock],[data-done],[data-mv],#itNote,[data-cs],[data-t=go],[data-t=undo],[data-t=clear]){display:none}.noproj [data-learn]{pointer-events:none;opacity:.5}
+.nolib :is([data-ei],[data-ec],[data-ed],[data-eg],[data-es],[data-mag],[data-imp]),.noev :is(#cfgNew,[data-ev]),.noproj :is(#cfgOpen,#cfgDup,#cfgDel,#place,[data-add],[data-rm],[data-lock],[data-done],[data-mv],#itNote,[data-cs],[data-t=go],[data-t=undo],[data-t=clear]){display:none}.noproj [data-learn]{pointer-events:none;opacity:.5}
+.ev{display:grid;gap:6px;justify-items:start;padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--line)}.pre{white-space:pre-wrap;overflow-wrap:anywhere}[hidden]{display:none!important}
+.noproj h2.mt+.hint{display:none}
