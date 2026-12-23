@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gang Case Konfigurator</title>
+<meta name="claude:search" content="Konfigurator case'ów rack na trasy i koncerty. Wybierasz case'y i gotowe wkłady ze sprzętem, układasz je przeciąganiem albo automatycznie według podgrup i wcześniejszych układów, ustawiasz case'y w moduły i pobierasz PDF z listą oraz rysunkami. Ilości sprzętu wczytujesz z pliku Excel. Jasny i ciemny motyw w kolorach Fabryki Dźwięku, z rysunkami frontów i tyłów urządzeń.">
+<script>try{const m=localStorage.getItem("gang.theme");if(m==="light"||m==="dark")document.documentElement.dataset.mode=m}catch(e){}</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M18.7 5.3l-1.5 1.5M6.8 17.2l-1.5 1.5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></symbol>
+<symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-open" viewBox="0 0 24 24"><path d="M3.5 18V6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2zM3.5 10.5h17"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3.5v11M7.8 10.5l4.2 4.2 4.2-4.2M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></symbol>
+<symbol id="i-bin" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.500v-2h5v2M6.500 6.500l.8 13h9.400l.8-13M10.200 10.500v5.500M13.800 10.500v5.500"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.500 4.500l-4.500 4.500 4.500 4.500M4 9h10a5.500 5.500 0 0 1 0 11h-3.500"/></symbol>
+<symbol id="i-go" viewBox="0 0 24 24"><path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800zM18.500 3.500v4M16.500 5.500h4M18.500 16.500v4M16.500 18.500h4"/></symbol>
+</defs></svg>
+<header>
+  <div class="brand"><img class="logo l" src="img/logo.png" width="809" height="311" alt="Fabryka Dźwięku"><img class="logo d" src="img/logo-dark.png" width="809" height="311" alt="Fabryka Dźwięku"><h1>Gang Case<br>Konfigurator</h1></div>
+  <nav id="nav" aria-label="Widoki"><a href="#konfiguracja">Konfiguracja</a><a href="#wklady">Wkłady</a><a href="#casey">Case'y</a><a href="#sprzet">Sprzęt</a><a href="#nauka">Nauka</a><a href="#wydruk">Wydruk</a><a href="#dane">Dane</a><a href="#konta" id="navK" hidden>Konta</a></nav>
+  <div class="side"><span id="who"></span><span id="status" role="status">Wczytywanie…</span>
+  <div class="seg" id="theme" role="group" aria-label="Motyw"><button data-m="light" title="Motyw jasny" aria-label="Motyw jasny"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg></button><button data-m="dark" title="Motyw ciemny" aria-label="Motyw ciemny"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></button><button data-m="auto" title="Motyw jak w systemie" aria-label="Motyw jak w systemie"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button></div></div>
+</header>
+<div class="bar" id="bar">
+  <input id="cfgName" aria-label="Nazwa konfiguracji" placeholder="Nazwa konfiguracji">
+  <div class="acts"><select id="cfgSel" aria-label="Wybierz projekt"></select>
+  <button id="cfgNew"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Nowa</span></button><button id="cfgOpen"><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span>Otwórz plik</span></button><button id="cfgSave"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Zapisz plik</span></button><input type="file" id="projF" accept=".gangcase,.json" hidden><button id="cfgDup" class="q"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Duplikuj</span></button><button id="cfgDel" class="q"><svg class="ic" aria-hidden="true"><use href="#i-bin"/></svg><span>Usuń</span></button></div>
+</div>
+<main>
+<section id="v-konfiguracja">
+  <div class="plan">
+    <aside class="pane" id="picker">
+      <h2>Dodaj wkłady</h2>
+      <input id="q" type="search" placeholder="Nazwa, sprzęt albo 3U" aria-label="Szukaj wkładów">
+      <div class="chips" id="chips"></div>
+      <div id="pick"></div>
+    </aside>
+    <div>
+      <div class="steps" id="steps"></div>
+      <div class="tray" id="tray"></div>
+      <div class="tools" id="tools"></div>
+      <div class="cases" id="cases"></div>
+      <h2 class="mt">Połączone moduły</h2>
+      <p class="hint">Przeciągnij case na inny: na górę, żeby go postawić, albo na bok, żeby go dołączyć. Puść na pustym polu, żeby stał osobno. Na telefonie użyj listy pod rysunkiem.</p>
+      <div class="floor" id="floor"></div>
+      <div class="place" id="place"></div>
+    </div>
+    <aside class="pane" id="info"></aside>
+  </div>
+</section>
+<section id="v-wklady"></section>
+<section id="v-casey"></section>
+<section id="v-sprzet"></section>
+<section id="v-nauka"></section>
+<section id="v-wydruk"></section>
+<section id="v-dane"></section>
+<section id="v-konta"></section>
+</main>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT"></div>
+<div id="gate"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="vendor/jspdf.umd.min.js" defer></script>
+<script src="draw.js" defer></script>
+<script src="brain.js" defer></script>
+<script src="xlsx.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+ "app": "gang-case-logowanie",
+ "v": 1,
+ "konta": [
+  {
+   "id": "admin",
+   "iter": 600000,
+   "salt": "sVyfR7U3IE+0Lz9y0wbxCw==",
+   "iv": "2FXz1wn/U/bLlDlB",
+   "ct": "womMa9K6PUPbAyJ3cWFY2cYbhIJiEcYWzwObuQ8pl9ij/0Xr9cuoE8VcE7uCU/Mw3xwSRKeZkme3y9QEQGrtiPgyi0FuNC2kY/gWVLjuERFRGp8raeKd50QzrTFyNI6LksQyvzCDFFW0sceoeA=="
+  },
+  {
+   "id": "prezes",
+   "iter": 600000,
+   "salt": "+Rz6EvhxptSHHNRPn4KdNQ==",
+   "iv": "1xiLuZTRbGW53xwZ",
+   "ct": "P8wNzpsjmh8CiLUuuLqWdEW/+9Ft+BLn8SNcfkz/rtvLgdsj7lvkbIvqUOL56bavwo8uawzaIjdxKQyPKvhHOIhdXAIQhi3LT8D/3Y2s8d0NHVxhqGT6BTUGB+nWKpO3ptawBrGGS+XatvMbCg=="
+  },
+  {
+   "id": "magazynier",
+   "iter": 600000,
+   "salt": "aAaHy1QwM2Z4kePBXYkh7g==",
+   "iv": "lwFJIbFZxibTfztY",
+   "ct": "H9wfObyqJeSrQupmk3kt8glpitDhnhgDgviZTVyGk4Km0bBEkLBdq96/8aTNZcw41XFKl7nunTImtF73apzySORt4eU94toCHUGXKy6wm2G5iJlovl4KxWBr6AWhc1AAEtHZZQJ0EtfQyJAxNw=="
+  },
+  {
+   "id": "event",
+   "iter": 600000,
+   "salt": "HwnkChPo9OWWy+TXgKrhjA==",
+   "iv": "ISbg+U869njcRpx/",
+   "ct": "hR+aZS1zxOPMqC4ZF9Jun+ebrE3wTvcr9pW3cTcr6a5vbPotSVyYmaMjBGV1YqQCDP40N3+pLDeKWe7olZEghGT5iVuYiovKrRAdXZeB9pT+l5u9HZfNA1+jMmEiV9aYKYApc1+mOPLpTjokZQ=="
+  },
+  {
+   "id": "pracownik",
+   "iter": 600000,
+   "salt": "sERqblwemSBdNQzaN+Y6Sw==",
+   "iv": "PEmM0wQfIgNVrLuS",
+   "ct": "x3KnAZdfjxlT4dZLuTuGI5NOHfcBfBK0r3knBe4r+an48+/Bh44ileRGmZsWYoCTA6/bu6EEPHDVQc+aMe3IHAVWEpozeIatyLrlKRu5Fp8BZG7lsydmgAW38sTmAHfe6CU6egWKVUGq5TqvgA=="
+  }
+ ]
+}
