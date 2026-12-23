@@ -40,7 +40,7 @@ async function flush(k){const p=pend.get(k);if(!p||p.busy)return;p.busy=true;
   finally{p.busy=false;stat()}}
 function local(){try{localStorage.setItem("gang.v2",JSON.stringify(S))}catch(e){}stat()}
 function stat(){const e=$("#status");e.classList.toggle("bad",failed);
-  e.textContent=failed?"Nie udało się zapisać, próbuję ponownie…":mode==="wait"?"Wczytywanie…":mode==="db"?(pend.size?"Zapisuję…":net?"Zapisano we wspólnej bazie":LOC?"Zapisano na tym komputerze"+(stale()?". Zrób kopię danych":""):"Zapisano"):"Zapis tylko w tej przeglądarce"}
+  e.textContent=net?.off?.()?(pend.size?"Brak sieci, zmiany czekają":"Brak sieci"):failed?"Nie udało się zapisać, próbuję ponownie…":mode==="wait"?"Wczytywanie…":mode==="db"?(pend.size?"Zapisuję…":net?net.home?"Zapisano w CRM":"Zapisano we wspólnej bazie":LOC?"Zapisano na tym komputerze"+(stale()?". Zrób kopię danych":""):"Zapisano"):"Zapis tylko w tej przeglądarce"}
 
 const lastCopy=()=>{try{return+localStorage.getItem("gang.copy")||0}catch(e){return 0}},stale=()=>Date.now()-lastCopy()>7*864e5;
 
@@ -161,7 +161,7 @@ function rInfo(c){
   for(const t of S.casetypes){const q=c.cases.filter(k=>k.type===t.id).length;if(q>t.qty)w.push(`Case'y ${t.name}: potrzeba ${q}, macie ${t.qty}`)}
   for(const id in n){const i=by("inserts",id);if(i&&n[id]>i.qty)w.push(`Wkład ${i.name}: potrzeba ${n[id]}, macie ${i.qty}`)}
   const kg=z.reduce((a,[,s])=>a+s.kg,0),miss=z.reduce((a,[,s])=>a+s.miss,0);
-  $("#info").innerHTML=evBox(c)+`<h2>Info</h2><div class="nums"><div><span class="big">${c.cases.length}</span><small>case'ów</small></div><div><span class="big">${Object.values(n).reduce((a,b)=>a+b,0)}</span><small>wkładów</small></div></div>
+  $("#info").innerHTML=(net?.box?.(c.id)??evBox(c))+`<h2>Info</h2><div class="nums"><div><span class="big">${c.cases.length}</span><small>case'ów</small></div><div><span class="big">${Object.values(n).reduce((a,b)=>a+b,0)}</span><small>wkładów</small></div></div>
   ${z.map(([k,s])=>`<div class="row"><b>${esc(cname(k))}</b><span class="pc ${s.over?"warn":""}">${s.pct}%</span><div class="meter ${s.over||s.heavy?"bad":""}"><i style="width:${Math.min(100,s.pct)}%"></i></div></div>`).join("")}
   ${set().showKg?`<p style="margin-top:12px"><span class="big">${miss?"min. ":""}${f1(kg)} kg</span><small>waga całości${miss?`, bez ${pl(miss,"pozycji","pozycji","pozycji")} o nieznanej wadze`:""}</small></p>`:""}
   ${set().showKg&&(S.casetypes.some(t=>t.est)||set().est)?`<p style="margin-top:10px"><span class="est">waga orientacyjna</span> <small>Wagi pustych case'ów i obudów wkładów są przyjęte. <a href="#casey" style="color:inherit">Popraw je</a>.</small></p>`:""}
@@ -451,6 +451,8 @@ function rGate(first,msg){
 async function enter(){
   /* plik na komputer ma własne dane i działa bez logowania, strona wpuszcza tylko po zalogowaniu */
   if(LOC.seed)return;
+  /* wersja wewnątrz CRM: logowanie i dane daje CRM */
+  if(LOC.crm){gate.innerHTML='<p class="hint">Wczytywanie…</p>';gate.classList.add("on");for(;;)try{net=await Crm.open(()=>{if(!drag&&mode==="db")render()});break}catch(e){gate.innerHTML=`<form class="f"><h1>Nie udało się wczytać danych</h1><p>${esc(e.message)}</p><div class="act"><button class="pri">Spróbuj ponownie</button></div></form>`;await new Promise(ok=>gate.firstElementChild.onsubmit=x=>{x.preventDefault();ok()})}gate.classList.remove("on");return}
   gate.innerHTML='<p class="hint">Wczytywanie…</p>';gate.classList.add("on");acc=await Cloud.accounts();
   if(!acc){if(location.hash==="#konta"){gate.innerHTML='<div class="f" id="gSet"></div>';rAcc($("#gSet"))}
     else{gate.innerHTML='<form class="f"><h1>Nie udało się wczytać logowania</h1><p>Sprawdź połączenie z internetem i spróbuj ponownie.</p><button class="pri">Spróbuj ponownie</button></form>';gate.firstElementChild.onsubmit=e=>{e.preventDefault();location.reload()}}
@@ -487,8 +489,8 @@ addEventListener("hashchange",()=>{render();scrollTo(0,0)});
 function useLocal(){if(mode==="db")return;mode="local";try{const j=JSON.parse(localStorage.getItem("gang.v2"));if(j?.configs)S={...S,...j}}catch(e){}render()}
 function start(d){
   document.documentElement.classList.toggle("nolib",!can("devices"));document.documentElement.classList.toggle("noproj",!can("configs"));document.documentElement.classList.toggle("noev",!can("event"));if(!can("configs")){$("#cfgNew span").textContent="Nowy event";$("#picker h2").textContent="Wkłady"}net?.db.hold(k=>pend.has(k));
-  if(net){$("#who").innerHTML=`${esc(net.role.name)} <button class="q" id="out">Wyloguj</button>`;$("#navK").hidden=net.role.id!=="admin"}
-  if(d?.cur)cur=d.cur;else try{cur=localStorage.getItem("gang.cur")}catch(e){}
+  if(net?.home)$("#who").innerHTML=net.home();else if(net){$("#who").innerHTML=`${esc(net.role.name)} <button class="q" id="out">Wyloguj</button>`;$("#navK").hidden=net.role.id!=="admin"}
+  if(d?.cur)cur=d.cur;else if(net?.cur)cur=net.cur;else try{cur=localStorage.getItem("gang.cur")}catch(e){}
   if(d?.draft){draft=d.draft;dlgKind=d.kind}
   render();Promise.all(['400 16px "Inter"','600 16px "Inter"','700 16px "Inter Display"'].map(f=>document.fonts.load(f))).then(()=>{if(!draft&&!drag)render()}).catch(()=>{});
   const use=n=>LOC?(n==="db"?net?Promise.resolve(net.db):Local.db(LOC.seed):n==="downloads"?Promise.resolve(Local.downloads):Promise.resolve(null)):window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
@@ -502,6 +504,6 @@ function start(d){
     },()=>{clearTimeout(timer);$("#status").textContent="Nie udało się wczytać danych. Odśwież stronę.";$("#status").classList.add("bad")})});
 }
 window.claude?.hot?.snapshot?.(()=>({cur,draft,kind:dlgKind}));
-if(window.claude?.hot?.ready)window.claude.hot.ready(start);else if(LOC&&typeof Cloud!=="undefined")enter().then(()=>start());else start(window.claude?.hot?.data);
+if(window.claude?.hot?.ready)window.claude.hot.ready(start);else if(LOC&&(LOC.crm||typeof Cloud!=="undefined"))enter().then(()=>start());else start(window.claude?.hot?.data);
 window.__pdf=makePdf;
 }

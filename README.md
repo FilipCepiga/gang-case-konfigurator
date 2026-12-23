@@ -15,3 +15,7 @@ Strona to jeden plik `index.html` bez żadnych danych firmy. Projekty, sprzęt i
 Kod jest w katalogu `src/`. Po zmianach uruchom `python3 build.py`, a potem zatwierdź nowy `index.html`.
 
 Użyte biblioteki: jsPDF (MIT), krój Inter (SIL OFL, `src/fonts/OFL.txt`).
+
+## Wersja dla CRM (gałąź crm-integracja)
+
+`python3 build.py --crm wynik.html` składa edytor, który działa wewnątrz CRM: logowanie i dane daje CRM, w pliku nie ma obsługi klucza GitHub (`src/crm.js` zastępuje `src/cloud.js`). Zwykłe `python3 build.py` nadal tworzy stronę działającą jak dotąd.
