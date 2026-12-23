@@ -144,9 +144,9 @@ function rCfg(){
   $("#cases").innerHTML=c.cases.map(k=>{const t=typ(k),z=cs(k),l=its(k),g=new Draw.G(),pos=Draw.box(g,Draw.SCREEN,t,l,X,0,0,side),v=k.items.filter(x=>by("inserts",x.ins));
     return`<div class="cb" data-case="${k.id}"><div class="hd"><h3>${esc(cname(k))}</h3><span class="pc ${z.over||z.heavy?"warn":""}">${z.pct}%</span><button class="q" data-lock="${k.id}" aria-pressed="${k.lock}" title="Zablokowany case nie zmienia się przy „Konfiguruj”">${k.lock?"Odblokuj":"Zablokuj"}</button></div>
     <div class="draw" data-drop="${k.id}"${v.length?"":" data-empty"}>${Draw.svg(g,Draw.CW,Draw.boxH(t),cname(k)+": "+(l.map(i=>i.name).join(", ")||"pusty"))}${v.map((x,n)=>{const i=l[n];return`<div class="hit${sel===x.id?" on":""}" draggable="${!k.lock}" data-it="${x.id}" tabindex="0" role="button" style="top:${pos[n].y/Draw.boxH(t)*100}%;height:${pos[n].h/Draw.boxH(t)*100}%"><div><b>${esc(i.name)}</b><small>${i.u}U${x.note?", "+esc(x.note):set().showKg?", "+kgs(insKg(i)):""}</small></div></div>`}).join("")}<div class="ins"></div></div>
-    <small>${z.over?`<span class="warn">Za wysokie o ${Math.ceil(-z.free)} mm</span>`:z.u?`Zmieści się jeszcze wkład do ${z.u}U`:"Nie ma już miejsca na wkład"}${set().showKg?", razem "+kgs(z):""}</small>${why[k.id]?`<br><small>Dlaczego: ${esc(why[k.id])}</small>`:""}
+    <div class="ft">${z.over?`<small class="warn">Za wysokie o ${Math.ceil(-z.free)} mm</small>`:z.u?`<button class="fitb" data-fit="${k.id}" aria-expanded="false" aria-controls="fit">Co się jeszcze zmieści?<svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg></button>`:"<small>Nie ma już miejsca na wkład</small>"}${set().showKg?`<small>Razem ${kgs(z)}</small>`:""}</div>${why[k.id]?`<small>Dlaczego: ${esc(why[k.id])}</small>`:""}
     ${selIns&&sk?.id===k.id&&!k.lock?`<div class="act"><button data-mv="-1">Wyżej</button><button data-mv="1">Niżej</button><button data-mv="tray">Wyjmij</button><button data-rm="${sel}">Usuń</button><input id="itNote" aria-label="Co jest w środku" placeholder="Co jest w środku, np. 8× ME-1" value="${esc(selIns.note||"")}"></div>`:""}</div>`}).join("")||`<div class="empty">${can("configs")?"Wybierz liczbę case'ów powyżej.":"Nikt jeszcze nie ułożył tu case'ów."}</div>`;
-  rFloor(c,X);rInfo(c);
+  rFloor(c,X);rInfo(c);rFit();
 }
 function rFloor(c,X){
   const m=id=>{const k=c.cases.find(k=>k.id===id);if(!k)return"";const g=new Draw.G();Draw.box(g,Draw.SCREEN,typ(k),its(k),X,0,0,side);return`<div class="mini" draggable="true" data-stand="${id}">${Draw.svg(g,Draw.CW,Draw.boxH(typ(k)),cname(k))}<span>${esc(cname(k))}</span></div>`};
@@ -170,6 +170,36 @@ function rInfo(c){
   ${R.length?`<h3 style="margin-top:16px">Brakuje w magazynie</h3><ul class="warns">${R.map(x=>`<li>${x.q}× ${esc(x.name)}</li>`).join("")}</ul>`:""}
   <div class="act"><button data-done class="${c.done?"":"pri"}" style="width:100%">${c.done?"Otwórz ponownie":"Zakończ i ucz się z tego"}</button><a href="#wydruk" style="color:inherit;padding:8px 0">Przejdź do PDF</a></div>`;
 }
+
+/* ---------- co się jeszcze zmieści ---------- */
+let fit=null,fitT;
+/* wolne wkłady, które wejdą do case'a: najpierw czekające na ułożenie, potem z listy */
+function fits(k){const c=cfg(),n=count(c),free=cs(k).free+.01;
+  return S.inserts.map(i=>{const wait=c.tray.filter(x=>x.ins===i.id);return{i,wait,left:Math.max(0,i.qty-(n[i.id]||0))}}).filter(x=>H(x.i)<=free&&x.wait.length+x.left)
+    .sort((a,b)=>b.i.u-a.i.u||b.wait.length-a.wait.length||a.i.name.localeCompare(b.i.name,"pl",{numeric:true}))}
+/* wszystkie zestawy wysokości, które wejdą razem i na które są wolne wkłady */
+function combos(l,mm){const n={};for(const x of l)n[x.i.u]=(n[x.i.u]||0)+x.wait.length+x.left;
+  const us=Object.keys(n).map(Number).sort((a,b)=>a-b),out=[],go=(j,left,a)=>{if(a.length)out.push(a);for(let q=j;q<us.length;q++){const u=us[q],h=H({u});if(h<=left+.01&&a.filter(x=>x===u).length<n[u])go(q,left-h,[...a,u])}};
+  go(0,mm,[]);const sum=a=>a.reduce((x,y)=>x+y,0);return out.sort((a,b)=>sum(b)-sum(a)||a.length-b.length||b[b.length-1]-a[a.length-1])}
+const comboTxt=a=>[...new Set(a)].map(u=>{const q=a.filter(x=>x===u).length;return q>2?`${q}× ${u}U`:Array(q).fill(u+"U").join(" + ")}).join(" + ");
+function rFit(){
+  const e=$("#fit"),k=fit&&cfg()?.cases.find(k=>k.id===fit.id),b=k&&$(`[data-fit="${k.id}"]`);
+  if(!b){fit=null;e.hidden=true;return}
+  const l=fits(k),all=combos(l,cs(k).free),ok=can("configs")&&!k.lock,y=e.scrollTop,foc=e.contains(document.activeElement)&&document.activeElement.dataset;
+  if(fit.combo&&!all.some(a=>a.join()===fit.combo))fit.combo="";
+  const us=fit.combo&&fit.combo.split(",").map(Number),show=l.filter(x=>!us||us.includes(x.i.u)),few=fit.all||all.length<11?all:all.slice(0,9);
+  e.innerHTML=l.length?`<h3>Razem wejdzie</h3><div class="combos">${few.map(a=>`<button data-combo="${a}" aria-pressed="${fit.combo===a.join()}">${comboTxt(a)}</button>`).join("")}${few.length<all.length?`<button class="q" data-more>Pokaż wszystkie (${all.length})</button>`:""}</div>
+  <h3>Wolne wkłady${us?" do "+comboTxt(us):""}</h3>${[...new Set(show.map(x=>x.i.u))].map(u=>`<div class="fu">${u}U</div>`+show.filter(x=>x.i.u===u).map(({i,wait,left})=>`<div class="li" ${gdot(i)}><i></i><div><b>${esc(i.name)}</b><small>${[wait.length&&(wait.length>1?wait.length+" czekają na ułożenie":"czeka na ułożenie"),left&&"wolne "+left,i.rental&&"z rentalu"].filter(Boolean).join(", ")}</small></div>${ok?`<button class="i" data-put="${esc(i.id)}" aria-label="Włóż ${esc(i.name)} do ${esc(cname(k))}">+</button>`:""}</div>`).join("")).join("")}${k.lock&&can("configs")?`<p class="hint">Ten case jest zablokowany. Odblokuj go, żeby dołożyć wkład.</p>`:""}`
+  :`<p class="hint">Jest miejsce na wkład do ${cs(k).u}U, ale żaden pasujący nie jest wolny.</p>`;
+  e.setAttribute("aria-label","Co się jeszcze zmieści w "+cname(k));e.hidden=false;b.setAttribute("aria-expanded","true");
+  if(foc){const f=foc.put?[...e.querySelectorAll("[data-put]")].find(x=>x.dataset.put===foc.put):foc.combo?[...e.querySelectorAll("[data-combo]")].find(x=>x.dataset.combo===foc.combo):null;(f||e.querySelector("button"))?.focus({preventScroll:true})}
+  placeFit();e.scrollTop=y;
+}
+function placeFit(){const e=$("#fit"),b=fit&&$(`[data-fit="${fit.id}"]`);if(!b)return;const r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return shutFit();
+  const w=Math.min(360,innerWidth-24),dn=innerHeight-r.bottom-18,up=r.top-18,low=dn>=340||dn>=up;
+  e.style.width=w+"px";e.style.left=Math.max(12,Math.min(r.left,innerWidth-w-12))+"px";e.style.maxHeight=Math.min(480,low?dn:up)+"px";e.style.top=low?r.bottom+6+"px":"auto";e.style.bottom=low?"auto":innerHeight-r.top+6+"px"}
+function openFit(id,pin){clearTimeout(fitT);if(fit?.id===id){fit.pin=pin||fit.pin;return}const o=fit&&$(`[data-fit="${fit.id}"]`);o?.setAttribute("aria-expanded","false");fit={id,pin,combo:"",all:false};$("#fit").scrollTop=0;rFit()}
+function shutFit(back){clearTimeout(fitT);if(!fit)return;const b=$(`[data-fit="${fit.id}"]`);b?.setAttribute("aria-expanded","false");fit=null;$("#fit").hidden=true;if(back)b?.focus()}
 
 /* ---------- widok: wkłady ---------- */
 function insSvg(i,s){const g=new Draw.G(),X=ctx();Draw.insert(g,Draw.SCREEN,i,{...X,color:X.col(i)},8,0,s);return Draw.svg(g,552,Draw.insH(i,X),i.name+(s==="back"?" tył":" przód"))}
@@ -366,7 +396,7 @@ $("#dlg").addEventListener("submit",e=>{e.preventDefault();const d=draft,k=dlgKi
   close();render()});
 
 /* ---------- zdarzenia ---------- */
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&draft)close();if((e.key==="Enter"||e.key===" ")&&e.target.classList?.contains("hit")){e.preventDefault();e.target.click()}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(draft)close();else shutFit(true)}if((e.key==="Enter"||e.key===" ")&&e.target.classList?.contains("hit")){e.preventDefault();e.target.click()}
   if(e.key==="z"&&(e.ctrlKey||e.metaKey)&&!e.target.closest("input,textarea,select")&&!draft){e.preventDefault();doUndo()}});
 function doUndo(){if(!can("configs"))return deny();const p=undo.pop();if(!p)return;const now=by("configs",p.id);if(now?.event)p.event=now.event;cur=p.id;why={};p.updated=Date.now();put("configs",p);render()}
 $("#q").addEventListener("input",rPick);
@@ -387,6 +417,7 @@ $("#cfgDel").addEventListener("click",e=>{const b=e.currentTarget;if(!b.dataset.
   delete b.dataset.ok;b.textContent="Usuń";drop("configs",cur);undo.length=0;cur=S.configs[0]?.id||null;render()});
 $("#v-konfiguracja").addEventListener("click",e=>{const t=e.target,b=t.closest("button");
   if(b){const d=b.dataset;
+    if(d.fit){if(fit?.id===d.fit&&fit.pin)return shutFit();openFit(d.fit,true);if(!e.detail)$("#fit button")?.focus();return}
     if(d.cs){const[id,n]=d.cs.split(":");return setCases(id,+n)}
     if(d.rm)return edit(c=>{if(where(c,d.rm)?.lock)return false;take(c,d.rm);if(sel===d.rm)sel=null});
     if(d.lock)return edit(c=>{const k=c.cases.find(k=>k.id===d.lock);k.lock=!k.lock});
@@ -404,10 +435,21 @@ $("#v-konfiguracja").addEventListener("click",e=>{const t=e.target,b=t.closest("
 });
 $("#cases").addEventListener("change",e=>{if(e.target.id!=="itNote")return;const v=e.target.value.trim(),id=sel;edit(c=>{const x=where(c,id)?.items.find(x=>x.id===id);if(!x)return false;x.note=v})});
 $("#place").addEventListener("change",e=>{if(e.target.id==="stA"){selCase=e.target.value;const h=$("#stH").value;rFloor(cfg(),ctx());$("#stH").value=h}$("#stB").disabled=$("#stH").value==="free"});
+/* lista „Co się jeszcze zmieści?”: mysz otwiera ją po najechaniu, dotyk i klawiatura po naciśnięciu */
+document.addEventListener("pointerover",e=>{if(e.pointerType!=="mouse"||drag)return;const b=e.target.closest?.("[data-fit]");
+  if(b){clearTimeout(fitT);if(!fit?.pin&&fit?.id!==b.dataset.fit)fitT=setTimeout(()=>openFit(b.dataset.fit),120)}
+  else if(e.target.closest?.("#fit"))clearTimeout(fitT);
+  else{clearTimeout(fitT);if(fit&&!fit.pin)fitT=setTimeout(shutFit,250)}});
+document.addEventListener("click",e=>{if(fit&&e.target.isConnected&&!e.target.closest("[data-fit],#fit"))shutFit()});
+$("#fit").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!fit)return;const d=b.dataset;
+  if("more"in d){fit.all=true;return rFit()}
+  if("combo"in d){fit.combo=fit.combo===d.combo?"":d.combo;return rFit()}
+  if(d.put){const w=cfg().tray.find(x=>x.ins===d.put);fit.combo="";move(w?{id:w.id}:{ins:d.put},fit.id)}});
+addEventListener("scroll",placeFit,{passive:true});addEventListener("resize",placeFit);
 /* przeciąganie */
 const cfgEl=$("#v-konfiguracja");
 cfgEl.addEventListener("dragstart",e=>{const n=e.target.closest?.("[data-ins]"),i=e.target.closest?.("[data-it]"),s=e.target.closest?.("[data-stand]");
-  drag=n?{ins:n.dataset.ins}:i?{id:i.dataset.it}:s?{stand:s.dataset.stand}:null;if(drag){e.dataTransfer.setData("text/plain","x");e.dataTransfer.effectAllowed="move"}});
+  shutFit();drag=n?{ins:n.dataset.ins}:i?{id:i.dataset.it}:s?{stand:s.dataset.stand}:null;if(drag){e.dataTransfer.setData("text/plain","x");e.dataTransfer.effectAllowed="move"}});
 const clr=()=>{$$(".over").forEach(x=>x.classList.remove("over"));$$(".ins").forEach(x=>x.style.display="none");$$("[data-z]").forEach(x=>delete x.dataset.z)};
 document.addEventListener("dragend",()=>{drag=null;clr()});
 function spot(e,el){const k=cfg().cases.find(k=>k.id===el.dataset.drop),r=el.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,hs=[...el.querySelectorAll(".hit")];let i=0;for(const h of hs){const q=h.getBoundingClientRect();if(e.clientY>q.top+q.height/2)i++}
@@ -483,7 +525,7 @@ function rAcc(box=$("#v-konta")){
 const VIEWS={konfiguracja:rCfg,wklady:rIns,casey:rCases,sprzet:rDev,nauka:rLearn,wydruk:rPrint,dane:rData,konta:rAcc};
 function render(){if(!cfg())cur=S.configs.slice().sort((a,b)=>(b.updated||0)-(a.updated||0))[0]?.id||null;const h=location.hash.slice(1),v=VIEWS[h]&&(h!=="konta"||net?.role.id==="admin")?h:"konfiguracja";rBar();$("#bar").hidden=v!=="konfiguracja"&&v!=="wydruk";VIEWS[v]();
   $$("main>section").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));$$("#nav a").forEach(a=>{const y=a.hash==="#"+v;a.classList.toggle("on",y);y?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current")});stat()}
-addEventListener("hashchange",()=>{render();scrollTo(0,0)});
+addEventListener("hashchange",()=>{shutFit();render();scrollTo(0,0)});
 function useLocal(){if(mode==="db")return;mode="local";try{const j=JSON.parse(localStorage.getItem("gang.v2"));if(j?.configs)S={...S,...j}}catch(e){}render()}
 function start(d){
   document.documentElement.classList.toggle("nolib",!can("devices"));document.documentElement.classList.toggle("noproj",!can("configs"));document.documentElement.classList.toggle("noev",!can("event"));if(!can("configs")){$("#cfgNew span").textContent="Nowy event";$("#picker h2").textContent="Wkłady"}net?.db.hold(k=>pend.has(k));
