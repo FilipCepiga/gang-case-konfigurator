@@ -89,7 +89,7 @@ async function db(token,who){
   for(const[k,o]of ops)if((docs[k]?.mod||0)>(o.v?.mod||o.t||0))ops.delete(k);
   journal();if(ops.size){for(const[k,o]of ops)if(o.v)docs[k]=merge(docs[k],o);else delete docs[k];plan()}
   const put=(k,v)=>{if(!base.has(k))base.set(k,seen.get(k));const b=base.get(k);raw.set(k,v);return op(k,b?{v,chg:changed(b,v)}:{v})};
-  return{hold:f=>{hold=f},doc:k=>({set:v=>put(k,v),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
+  return{hold:f=>{hold=f},doc:k=>({set:v=>put(k,v),delete:()=>op(k,{t:Date.now()})}),collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length+1)/* +1: ekipa */show().catch(bad)}})}),gone:async()=>gone,waiting:()=>ops.size};
 }
 
 /* ---------- sesja ---------- */

@@ -1,7 +1,8 @@
 {
 const COLS=["devices","casetypes","inserts","groups","configs","settings"];
 const CATS={rf:"Radio (RF)",net:"Sieć",mix:"Miksery i stageboxy",amp:"Wzmacniacze",pwr:"Zasilanie",panel:"Panele",other:"Inne"};
-let S=Object.fromEntries(COLS.map(c=>[c,[]])),mode="wait",db=null,assets=null,dl=null;
+/* people: ekipa prowadzona w CRM, tutaj tylko do wyboru. Nie jest częścią COLS, więc nie trafia do kopii ani plików. */
+let S={...Object.fromEntries(COLS.map(c=>[c,[]])),people:[]},mode="wait",db=null,assets=null,dl=null;
 let cur=null,side="front",sel=null,selCase=null,filt="",devq="",draft=null,dlgKind=null,drag=null,why={},seed=1,backPdf=false;
 const undo=[];
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -48,7 +49,10 @@ const lastCopy=()=>{try{return+localStorage.getItem("gang.copy")||0}catch(e){ret
 const EV=["place","from","to","person","notes"];
 const dat=v=>/^\d{4}-\d\d-\d\d$/.test(v||"")?v.split("-").reverse().join("."):"";
 const evTxt=c=>{const e=c.event||{},a=dat(e.from),b=dat(e.to);return[e.place,a&&b&&a!==b?a+" do "+b:a||b].filter(Boolean).join(", ")};
-const evInp=()=>`<div class="g4"><label>Miejsce<input id="d-place" name="place" value="${esc(draft.place||"")}"></label><label>Osoba odpowiedzialna<input id="d-person" name="person" value="${esc(draft.person||"")}"></label></div><div class="g4"><label>Od<input type="date" id="d-from" name="from" value="${esc(draft.from||"")}"></label><label>Do<input type="date" id="d-to" name="to" value="${esc(draft.to||"")}"></label></div><label>Czego potrzeba i inne uwagi<textarea id="d-notes" name="notes" rows="4">${esc(draft.notes||"")}</textarea></label>`;
+/* osoba spoza listy, wpisana wcześniej ręcznie, zostaje do czasu zmiany; bez listy pole działa jak dawniej */
+const perInp=()=>{const v=draft.person||"",L=S.people.filter(p=>p.name).sort((a,b)=>a.name.localeCompare(b.name,"pl"));if(!L.length)return`<input id="d-person" name="person" value="${esc(v)}">`;
+  return`<select id="d-person" name="person"><option value="">Nie wybrano</option>${v&&!L.some(p=>p.name===v)?`<option value="${esc(v)}" selected>${esc(v)} (spoza listy)</option>`:""}${L.map(p=>`<option value="${esc(p.name)}" ${p.name===v?"selected":""}>${esc(p.name)}</option>`).join("")}</select>`};
+const evInp=()=>`<div class="g4"><label>Miejsce<input id="d-place" name="place" value="${esc(draft.place||"")}"></label><label>Osoba odpowiedzialna${perInp()}</label></div><div class="g4"><label>Od<input type="date" id="d-from" name="from" value="${esc(draft.from||"")}"></label><label>Do<input type="date" id="d-to" name="to" value="${esc(draft.to||"")}"></label></div><label>Czego potrzeba i inne uwagi<textarea id="d-notes" name="notes" rows="4">${esc(draft.notes||"")}</textarea></label>`;
 const evOf=d=>Object.fromEntries(EV.map(k=>[k,String(d[k]||"").trim()]));
 const evBox=c=>{const e=c.event||{},t=evTxt(c),any=EV.some(k=>e[k]);return any||can("event")?`<div class="ev"><h3>Event</h3>${t?`<p>${esc(t)}</p>`:""}${e.person?`<p>Odpowiada: ${esc(e.person)}</p>`:""}${e.notes?`<p class="pre">${esc(e.notes)}</p>`:""}${any?"":'<p class="hint">Nie ma jeszcze danych eventu.</p>'}<button data-ev>${any?"Edytuj dane eventu":"Uzupełnij dane eventu"}</button></div>`:""};
 
@@ -497,6 +501,7 @@ function start(d){
   use("assets").then(a=>assets=a);use("downloads").then(x=>dl=x);
   const got={},timer=setTimeout(()=>{if(mode==="wait"){$("#status").textContent="Baza nie odpowiada, czekam dalej…";$("#status").classList.add("bad")}},10000);
   use("db").catch(()=>null).then(x=>{if(!x&&LOC){clearTimeout(timer);$("#status").textContent="Ta przeglądarka nie pozwala zapisać danych. Otwórz aplikację w Chrome albo Edge.";$("#status").classList.add("bad");return}if(!x){clearTimeout(timer);return useLocal()}db=x;
+    db.collection("people").limit(1000).onSnapshot(q=>{S.people=q.docs.map(o=>({...copy(o.data()),id:o.id}))},()=>{});
     for(const c of COLS)db.collection(c).limit(1000).onSnapshot(q=>{if(!got[c]&&q.metadata?.fromCache&&!q.docs.length)return;
       const l=q.docs.map(o=>({...copy(o.data()),id:o.id})).filter(o=>!pend.has(c+"/"+o.id));for(const o of S[c])if(pend.has(c+"/"+o.id))l.push(o);
       got[c]=true;S[c]=l.sort((a,b)=>c==="casetypes"?b.outH-a.outH:a.id<b.id?-1:1);

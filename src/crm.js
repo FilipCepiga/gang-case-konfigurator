@@ -66,7 +66,7 @@ async function open(redraw){
       return`<div class="ev crm"><h3>${esc(n.event.name)}</h3><p>${esc(n.event.number)}, ${d(n.event.startsAt)} do ${d(n.event.endsAt)}</p>${n.live?"":'<p class="warn">Realizacja nie jest potwierdzona, więc plan jeszcze niczego nie rezerwuje.</p>'}
       ${n.lines.length?`<div class="scroll"><table><thead><tr><th>Sprzęt</th><th title="Na liście realizacji">Lista</th><th title="Rozłożone w układzie">Plan</th><th title="Fizycznie w skrzyniach">Skrzynie</th></tr></thead><tbody>${n.lines.map(l=>`<tr class="${l.planned>l.required?"over":l.planned<l.required?"less":"ok"}"><td>${esc(l.name.trim())}${l.planned>l.required?`<small>ponad listę: ${l.planned-l.required}</small>`:l.planned<l.required?`<small>do rozłożenia: ${l.required-l.planned}</small>`:""}</td><td>${l.required}</td><td>${l.planned}</td><td>${l.packed}</td></tr>`).join("")}</tbody></table></div>`:'<p class="hint">Lista sprzętu jest pusta. Zatwierdź powiązania urządzeń albo dodaj sprzęt w realizacji.</p>'}</div>`},
     db:{hold:f=>{hold=f},doc:k=>({set:v=>put(k,v),delete:()=>queue(k,{del:true,key:id()})}),
-      collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length)try{emit()}catch(e){bad(e)}}})}),gone:async()=>gone,waiting:()=>ops.size}}
+      collection:c=>({limit:()=>({onSnapshot:(f,bad)=>{L.push([c,f]);if(L.length===ALL.length+1)/* +1: ekipa */try{emit()}catch(e){bad(e)}}})}),gone:async()=>gone,waiting:()=>ops.size}}
 }
 return{open};
 })();
